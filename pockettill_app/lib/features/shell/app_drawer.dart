@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/auth/auth_service.dart';
 import '../../core/sync/sync_status_provider.dart';
 import '../../shared/repositories/store_config_provider.dart';
 import '../../shared/theme/app_theme.dart';
 import '../../shared/widgets/confirmation_dialog.dart';
-import '../auth/welcome_screen.dart';
+import '../auth/logout_flow.dart';
 import '../analytics/analytics_screen.dart';
 import '../credit/credit_screen.dart';
 import '../history/history_screen.dart';
@@ -52,44 +51,7 @@ class AppDrawer extends ConsumerWidget {
             'this device.',
         confirmLabel: 'Logout',
         confirmColor: AppTheme.primary,
-        onConfirm: () => _performLogout(context, ref),
-      ),
-    );
-  }
-
-  Future<void> _performLogout(BuildContext context, WidgetRef ref) async {
-    try {
-      await AuthService.logout();
-    } on UnsyncedChangesException {
-      if (!context.mounted) return;
-      await _showUnsyncedChangesDialog(context);
-      return;
-    }
-    await ref.read(storeConfigProvider.notifier).refresh();
-    if (!context.mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-      (route) => false,
-    );
-  }
-
-  Future<void> _showUnsyncedChangesDialog(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.cloud_off, size: 48, color: AppTheme.syncGrey),
-        title: const Text('Unsynced Changes'),
-        content: const Text(
-          "You have sales or changes that haven't synced yet. Connect to "
-          'the internet and try again, so this device can save them '
-          'before you log out.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('OK'),
-          ),
-        ],
+        onConfirm: () => runLogout(context, ref),
       ),
     );
   }

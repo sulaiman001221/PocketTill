@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:isar_community/isar.dart';
 
+import '../../core/storage/image_cache_service.dart';
 import '../../core/supabase/supabase_service.dart';
 import '../models/cached_catalogue_product.dart';
+import '../models/store_config.dart';
 
 const _uncategorised = 'Uncategorised';
 
@@ -21,6 +25,25 @@ class CatalogueBrowseItem {
   final String? mass;
   final String? category;
   final String? imageUrl;
+
+  /// Where this item's photo is cached on the device. Namespaced away from the
+  /// store's own product photos, which are cached under the bare barcode:
+  /// sharing that key meant a store's own photo for a barcode showed up in the
+  /// shared catalogue instead of the catalogue's (the "image leaks into the
+  /// PocketTill catalogue" report, 2026-09-24). The URL fingerprint makes an
+  /// admin replacing the catalogue photo fetch fresh instead of serving the
+  /// old cached file.
+  String get imageCacheKey => 'catalogue_${barcode}_${_urlFingerprint(imageUrl)}';
+
+  /// Stable across launches (unlike String.hashCode, which Dart doesn't
+  /// promise to keep the same between runs/versions) - FNV-1a over the URL.
+  static String _urlFingerprint(String? url) {
+    var hash = 0x811c9dc5;
+    for (final unit in (url ?? '').codeUnits) {
+      hash = ((hash ^ unit) * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16);
+  }
 
   factory CatalogueBrowseItem.fromRow(Map<String, dynamic> row) =>
       CatalogueBrowseItem(
@@ -235,8 +258,45 @@ class CatalogueBrowseRepository {
     }
   }
 
+  /// Downloads every photo in [items] that isn't on the device yet, in the
+  /// background. Rows only fetched their photo when they scrolled into view
+  /// while online, so anything not scrolled past - the rest of a page, or a
+  /// whole category browsed quickly - had no photo to show once the device
+  /// went offline (reported 2026-12-02). Downloading with the page that lists
+  /// them means everything fetched is visible offline too. Best-effort and
+  /// gated like every other image download: [ImageCacheService.fetchAndCache]
+  /// skips it on low storage or a Wi-Fi-only setting without Wi-Fi.
+  Future<void> _prefetchImages(List<CatalogueBrowseItem> items) async {
+    try {
+      final wifiOnly = (await _isar.storeConfigs.get(1))?.imagesWifiOnly ?? false;
+      final pending = items
+          .where((i) => (i.imageUrl ?? '').isNotEmpty)
+          .toList();
+      // A few at a time: all 20 at once would compete with the visible rows'
+      // own downloads and the sync traffic.
+      const parallel = 3;
+      for (var start = 0; start < pending.length; start += parallel) {
+        final batch = pending.skip(start).take(parallel);
+        await Future.wait(
+          batch.map((item) async {
+            final key = item.imageCacheKey;
+            if (await ImageCacheService.getCachedFile(key) != null) return;
+            await ImageCacheService.fetchAndCache(
+              cacheKey: key,
+              remoteUrl: item.imageUrl!,
+              wifiOnly: wifiOnly,
+            );
+          }),
+        );
+      }
+    } catch (_) {
+      // Background nicety - a failure just means the photo loads on display.
+    }
+  }
+
   Future<void> _cache(List<CatalogueBrowseItem> items) async {
     if (items.isEmpty) return;
+    unawaited(_prefetchImages(items));
     final now = DateTime.now();
     await _isar.writeTxn(() async {
       for (final item in items) {

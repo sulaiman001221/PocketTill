@@ -21,6 +21,7 @@ import '../hardware/hardware_detector.dart';
 import '../storage/image_cache_service.dart';
 import '../supabase/supabase_service.dart';
 import '../sync/event_queue.dart';
+import '../sync/reachability_service.dart';
 import '../sync/restore_service.dart';
 import '../sync/sync_service.dart';
 
@@ -724,13 +725,25 @@ class AuthService {
   /// logging in on this device first would clear them for good (see the
   /// isSwitchingStore note in [_completeLogin]), so they cannot be silently
   /// left pending.
-  static Future<void> logout() async {
+  static Future<void> logout({ReachabilityService? reachability}) async {
     final isar = IsarService.db;
     final eventQueue = EventQueue(isar);
 
     var pending = await eventQueue.pendingCount();
     if (pending > 0) {
-      await SyncService(isar: isar, eventQueue: eventQueue).sync();
+      // Offline with changes waiting: say so now. A sync attempt with no
+      // connection can only fail, and takes a long time to give up.
+      if (reachability != null && !await reachability.ensureReachable()) {
+        throw const UnsyncedChangesException();
+      }
+      try {
+        await SyncService(isar: isar, eventQueue: eventQueue)
+            .sync()
+            .timeout(const Duration(seconds: 30));
+      } on TimeoutException {
+        // A connection too poor to finish in time - the pending count below
+        // decides whether anything is actually left unsent.
+      }
       pending = await eventQueue.pendingCount();
     }
     if (pending > 0) {

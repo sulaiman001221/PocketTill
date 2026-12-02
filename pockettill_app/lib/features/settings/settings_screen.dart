@@ -8,7 +8,6 @@ import 'package:intl/intl.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../core/auth/auth_service.dart';
 import '../../core/hardware/hardware_detector.dart';
 import '../../core/storage/image_cache_service.dart';
 import '../../core/supabase/supabase_service.dart';
@@ -28,7 +27,7 @@ import 'account_deletion_screen.dart';
 import 'active_devices_screen.dart';
 import 'privacy_policy_screen.dart';
 import 'terms_of_service_screen.dart';
-import '../auth/welcome_screen.dart';
+import '../auth/logout_flow.dart';
 
 /// "Today, 09:41 AM" / "Yesterday, 09:41 AM" / "12 Oct, 09:41 AM" / "Never".
 String _formatLastSynced(DateTime? lastSyncedAt) {
@@ -440,44 +439,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             'this device.',
         confirmLabel: 'Logout',
         confirmColor: AppTheme.primary,
-        onConfirm: _performLogout,
-      ),
-    );
-  }
-
-  Future<void> _performLogout() async {
-    try {
-      await AuthService.logout();
-    } on UnsyncedChangesException {
-      if (!mounted) return;
-      await _showUnsyncedChangesDialog();
-      return;
-    }
-    ref.read(storeConfigProvider.notifier).refresh();
-    if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
-      MaterialPageRoute(builder: (_) => const WelcomeScreen()),
-      (route) => false,
-    );
-  }
-
-  Future<void> _showUnsyncedChangesDialog() {
-    return showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        icon: const Icon(Icons.cloud_off, size: 48, color: AppTheme.syncGrey),
-        title: const Text('Unsynced Changes'),
-        content: const Text(
-          "You have sales or changes that haven't synced yet. Connect to "
-          'the internet and try again, so this device can save them '
-          'before you log out.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('OK'),
-          ),
-        ],
+        onConfirm: () => runLogout(context, ref),
       ),
     );
   }
