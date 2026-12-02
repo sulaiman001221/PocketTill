@@ -57,16 +57,21 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
-            // R8 minification/obfuscation is off - without keep rules for
-            // native plugins (mobile_scanner in particular), it strips code
-            // the camera scanner needs at runtime, causing a
-            // NullPointerException on an obfuscated method the moment the
-            // scanner screen opens in a release build (never reproduces in
-            // debug, where nothing is shrunk). APK size isn't a priority
-            // right now, so it's simplest and most reliable to just leave
-            // this off rather than chase down exact keep rules per plugin.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 shrinks and obfuscates the Java/Kotlin (DEX) code - Play Console
+            // flags apps under 25% obfuscation ("DEX code optimization", 1% before
+            // this). It was off while mobile_scanner crashed with a
+            // NullPointerException on an obfuscated method in release builds;
+            // mobile_scanner 7.x now ships its own keep rules (consumerProguardFiles),
+            // and the hardware plugins are kept in proguard-rules.pro. Always run
+            // a release build on a device - the scanner screen, a print, and
+            // the Play update check - before shipping, since nothing is
+            // shrunk in debug and a missing keep rule only shows up there.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }
